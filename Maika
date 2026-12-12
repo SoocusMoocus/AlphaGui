@@ -1,7 +1,7 @@
 local OrionLib = loadstring(game:HttpGet(('https://raw.githubusercontent.com/SoocusMoocus/AlphaGui/refs/heads/main/OrionLoader')))()
 
 local Window = OrionLib:MakeWindow({
-    Name = "Alpha Gui V12 ❄",
+    Name = "Alpha Gui V13 ❄",
     HidePremium = false,
     SaveConfig = true,
     ConfigFolder = "AlphaGui"
@@ -83,6 +83,13 @@ MainTab:AddButton({
     Name = "Infinite Yield",
     Callback = function()
         loadstring(game:HttpGet('https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source'))()
+    end    
+})
+
+EventTab:AddButton({
+    Name = "Sam Auto Kill",
+    Callback = function()
+        loadstring(game:HttpGet('https://raw.githubusercontent.com/SoocusMoocus/Sam-Kill/refs/heads/main/Auto.lua'))()
     end    
 })
 
