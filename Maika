@@ -1,7 +1,7 @@
 local OrionLib = loadstring(game:HttpGet(('https://raw.githubusercontent.com/SoocusMoocus/AlphaGui/refs/heads/main/OrionLoader')))()
 
 local Window = OrionLib:MakeWindow({
-    Name = "Alpha Gui V11",
+    Name = "Alpha Gui V12 ❄",
     HidePremium = false,
     SaveConfig = true,
     ConfigFolder = "AlphaGui"
@@ -586,7 +586,7 @@ MainTab:AddToggle({
                             if not billboard then
                                 billboard = Instance.new("BillboardGui")
                                 billboard.Name = "ESPNameTag"
-                                billboard.Size = UDim2.new(0, 200, 0, 50)
+                                billboard.Size = UDim2.new(0, 100, 0, 25)
                                 billboard.StudsOffset = Vector3.new(0, 3, 0)
                                 billboard.AlwaysOnTop = true
                                 billboard.Parent = head
@@ -788,6 +788,669 @@ PluginsTab:AddButton({
     Callback = function()
     end
 })
+
+do
+-- Auto Play follower for Alpha GUI
+
+local Players = game:GetService("Players")
+local RunService = game:GetService("RunService")
+local PathfindingService = game:GetService("PathfindingService")
+local Workspace = game:GetService("Workspace")
+
+local CONFIG = {
+	TeamName = "Survivors",
+
+	FollowDistance = 1,     -- stop approximately 1 stud from the target
+	ResumeDistance = 1.5,   -- resume only after a little separation
+	SwitchMargin = 0.7,     -- switch to another survivor only if he is < 70% of the current distance
+	                        -- (a dead/left target is always replaced immediately)
+	ThinkInterval = 0.15,
+	RepathInterval = 0.6,   -- how often the path is recalculated while the target moves
+	ReactionDelay = {0.15, 0.45}, -- human-like pause when getting a new target
+
+	Directions = 24,        -- used by the steering fallback
+	LookAhead = 30,
+
+	AllowDropDown = true,
+	MaxSafeDrop = 999,       -- lower it if your game has fall damage
+	DropBonus = 0.9,
+	AllowLedgeClimb = true,
+	AllowTruss = true,
+	TrussSearchRadius = 40,
+
+	TakeOverControls = true,        -- disable your keyboard/thumbstick while following
+}
+
+local player = Players.LocalPlayer
+local character, humanoid, root
+
+player:GetPropertyChangedSignal("Team"):Connect(function()
+    if not isBear() then
+        stopFollowing()
+    end
+end)
+
+local rayParams = RaycastParams.new()
+rayParams.FilterType = Enum.RaycastFilterType.Exclude
+rayParams.RespectCanCollide = true
+
+local overlap = OverlapParams.new()
+overlap.FilterType = Enum.RaycastFilterType.Exclude
+
+local state = {
+	enabled = false,
+	active = false,
+	target = nil,
+	pauseUntil = 0,
+	holding = false,
+
+	lastPos = nil,
+	stuckTicks = 0,
+	stuckCount = 0,
+	lastDir = nil,
+	blockedDir = nil,
+	blockedUntil = 0,
+
+	pathBusy = false,
+	waypoints = nil,
+	wpIndex = 1,
+	lastPathTime = 0,
+	pathGoal = nil,
+	pathFailUntil = 0,
+	steerUntil = 0,
+
+	truss = nil,
+	climbDir = "up",
+	wasClimbing = false,
+	trussUntil = 0,
+	trussCooldown = 0,
+
+	controlsDisabled = false,
+}
+
+---------------------------------------------------------------------
+-- Controls
+---------------------------------------------------------------------
+local function getControls()
+	local ok, controls = pcall(function()
+		return require(player.PlayerScripts:WaitForChild("PlayerModule")):GetControls()
+	end)
+	return ok and controls or nil
+end
+
+local function isBear()
+    return player.Team ~= nil and player.Team.Name == "Bear"
+end
+
+local function setControls(enabled)
+	if not CONFIG.TakeOverControls then return end
+	if enabled == not state.controlsDisabled then return end
+	local controls = getControls()
+	if controls then
+		if enabled then controls:Enable() else controls:Disable() end
+		state.controlsDisabled = not enabled
+	end
+end
+
+---------------------------------------------------------------------
+-- Helpers
+---------------------------------------------------------------------
+local function flat(v)
+	return Vector3.new(v.X, 0, v.Z)
+end
+
+local function refreshRayFilter()
+	local ignore = {}
+	for _, plr in ipairs(Players:GetPlayers()) do
+		if plr.Character then table.insert(ignore, plr.Character) end
+	end
+	rayParams.FilterDescendantsInstances = ignore
+end
+
+local function getFeetY()
+	return root.Position.Y - (humanoid.HipHeight + root.Size.Y / 2)
+end
+
+local function getJumpHeight()
+	if humanoid.UseJumpPower then
+		return humanoid.JumpPower ^ 2 / (2 * Workspace.Gravity)
+	end
+	return humanoid.JumpHeight
+end
+
+local function jump()
+	local s = humanoid:GetState()
+	if s ~= Enum.HumanoidStateType.Jumping
+		and s ~= Enum.HumanoidStateType.Freefall
+		and s ~= Enum.HumanoidStateType.Climbing then
+		humanoid.Jump = true
+	end
+end
+
+-- returns the target's root part if this player is a valid, living survivor
+local function getTargetRoot(plr)
+	if plr == player then return nil end
+	if not plr.Team or plr.Team.Name ~= CONFIG.TeamName then return nil end
+	local c = plr.Character
+	local r = c and c:FindFirstChild("HumanoidRootPart")
+	local h = c and c:FindFirstChildOfClass("Humanoid")
+	if r and h and h.Health > 0 then return r end
+	return nil
+end
+
+-- closest survivor, with a little hysteresis so we don't flip between two equal targets
+local function pickTarget()
+	local best, bestRoot, bestDist
+	for _, plr in ipairs(Players:GetPlayers()) do
+		local r = getTargetRoot(plr)
+		if r then
+			local d = (r.Position - root.Position).Magnitude
+			if not bestDist or d < bestDist then
+				best, bestRoot, bestDist = plr, r, d
+			end
+		end
+	end
+
+	local cur = state.target
+	local curRoot = cur and getTargetRoot(cur)
+	if curRoot and best ~= cur then
+		local curDist = (curRoot.Position - root.Position).Magnitude
+		if bestDist >= curDist * CONFIG.SwitchMargin then
+			return cur, curRoot
+		end
+	end
+	return best, bestRoot
+end
+
+-- wall raycast: only steep surfaces count (ramps/stairs are walkable)
+local function castWall(origin, dir, maxDist)
+	local r = Workspace:Raycast(origin, dir * maxDist, rayParams)
+	if r and r.Normal.Y < 0.6 then
+		return r.Distance, r
+	end
+	return maxDist, nil
+end
+
+local function frontHit(myPos, feetY, dirVec, dist)
+	local d1, r1 = castWall(Vector3.new(myPos.X, feetY + 1.2, myPos.Z), dirVec, dist)
+	local d2, r2 = castWall(myPos + Vector3.new(0, 1, 0), dirVec, dist)
+	if r1 and (not r2 or d1 <= d2) then return r1 end
+	return r2
+end
+
+-- if the wall we hit has a walkable top we can jump onto, return its height
+local function ledgeHeight(hit, dirVec, feetY, maxH)
+	if not hit then return nil end
+	local startY = feetY + maxH + 1.5
+	local probe = Vector3.new(hit.Position.X, startY, hit.Position.Z) + dirVec * 0.8
+	local down = Workspace:Raycast(probe, Vector3.new(0, -(maxH + 2), 0), rayParams)
+	if not down or down.Normal.Y < 0.7 then return nil end
+	local h = down.Position.Y - feetY
+	if h < 0.8 or h > maxH + 0.5 then return nil end
+	local ceiling = Workspace:Raycast(down.Position + Vector3.new(0, 0.3, 0), Vector3.new(0, 5, 0), rayParams)
+	if ceiling then return nil end
+	return h
+end
+
+-- is there a straight, flat, safe line to the target? (then we just walk to him)
+local function lineWalkable(tpos)
+	local from = root.Position
+	if math.abs(tpos.Y - from.Y) > 4 then return false end
+
+	local delta = flat(tpos - from)
+	local dist = delta.Magnitude
+	if dist < 1 then return true end
+	local dir = delta.Unit
+	local right = Vector3.new(-dir.Z, 0, dir.X)
+	local feetY = getFeetY()
+
+	for _, off in ipairs({ 0, 1.8, -1.8 }) do
+		for _, h in ipairs({ feetY + 1.2, from.Y + 1 }) do
+			local o = Vector3.new(from.X, h, from.Z) + right * off
+			local r = Workspace:Raycast(o, dir * dist, rayParams)
+			if r and r.Normal.Y < 0.6 then return false end
+		end
+	end
+
+	local steps = math.ceil(dist / 6)
+	for i = 1, steps do
+		local p = from + dir * math.min(dist, i * 6)
+		local g = Workspace:Raycast(Vector3.new(p.X, feetY + 3, p.Z), Vector3.new(0, -14, 0), rayParams)
+		if not g then
+			return false -- no ground below (hole/void)
+		end
+	end
+	return true
+end
+
+---------------------------------------------------------------------
+-- Pathfinding (main way to reach the target around walls)
+---------------------------------------------------------------------
+local function requestPath(goal)
+	if state.pathBusy then return end
+	state.pathBusy = true
+	state.lastPathTime = os.clock()
+
+	task.spawn(function()
+		local ok, path = pcall(function()
+			local p = PathfindingService:CreatePath({
+				AgentRadius = 2,
+				AgentHeight = 5,
+				AgentCanJump = true,
+				AgentCanClimb = true, -- lets pathfinding use TrussParts
+			})
+			p:ComputeAsync(root.Position, goal)
+			return p
+		end)
+
+		if ok and path and path.Status == Enum.PathStatus.Success then
+			state.waypoints = path:GetWaypoints()
+			state.wpIndex = 2
+			state.pathGoal = goal
+			state.pathFailUntil = 0
+		else
+			state.waypoints = nil
+			state.pathFailUntil = os.clock() + 1.5
+		end
+		state.pathBusy = false
+	end)
+end
+
+local function followPath()
+	local wps = state.waypoints
+	if not wps then return false end
+
+	while state.wpIndex < #wps do
+		local wp = wps[state.wpIndex]
+		if flat(root.Position - wp.Position).Magnitude < 3.5
+			and math.abs(root.Position.Y - wp.Position.Y) < 6 then
+			state.wpIndex += 1
+		else
+			break
+		end
+	end
+
+	local wp = wps[state.wpIndex]
+	if wp.Action == Enum.PathWaypointAction.Jump then jump() end
+	humanoid:MoveTo(wp.Position)
+	return true
+end
+
+---------------------------------------------------------------------
+-- Steering fallback (direction scoring: walls, ledges, drops, void)
+---------------------------------------------------------------------
+local function evaluate(dirVec, toDir, flatDist, targetY, myPos, feetY, maxH)
+	local right = Vector3.new(-dirVec.Z, 0, dirVec.X)
+	local headO = myPos + Vector3.new(0, 1, 0)
+	local kneeO = Vector3.new(myPos.X, feetY + 1.2, myPos.Z)
+	local look = math.min(CONFIG.LookAhead, math.max(flatDist, 6))
+
+	local clear = look
+	local centerHit
+	for _, off in ipairs({ 0, 1.8, -1.8 }) do
+		local dH, rH = castWall(headO + right * off, dirVec, look)
+		local dK, rK = castWall(kneeO + right * off, dirVec, look)
+		clear = math.min(clear, dH, dK)
+		if off == 0 then
+			centerHit = (rK and dK <= dH) and rK or rH
+		end
+	end
+
+	local penalty, bonus = 0, 0
+
+	-- a wall with a reachable top is not really a wall
+	if CONFIG.AllowLedgeClimb and centerHit and clear < look and centerHit.Distance <= clear + 2 then
+		local h = ledgeHeight(centerHit, dirVec, feetY, maxH)
+		if h then
+			clear = look * 0.8
+			penalty += 0.4 + h * 0.05
+			if targetY > feetY + 4 then bonus += 0.6 end -- target is above: climbing is good
+		end
+	end
+
+	-- ground along the way
+	local reach = math.min(math.max(clear - 3, 0), 30)
+	local steps = math.max(1, math.floor(reach / 8))
+	local landY
+	for i = 1, steps do
+		local p = myPos + dirVec * (reach * i / steps)
+		local g = Workspace:Raycast(Vector3.new(p.X, feetY + 6, p.Z), Vector3.new(0, -150, 0), rayParams)
+		if not g then
+			penalty = math.max(penalty, 8)
+			landY = nil
+			break
+		end
+		landY = g.Position.Y
+	end
+
+	if landY then
+		local drop = feetY - landY
+		if drop > CONFIG.MaxSafeDrop or (not CONFIG.AllowDropDown and drop > 6) then
+			penalty = math.max(penalty, 6)
+		elseif CONFIG.AllowDropDown and drop >= 4 and targetY < feetY - 4 then
+			bonus += CONFIG.DropBonus -- target is below: dropping down is good
+		end
+	end
+
+	local score = dirVec:Dot(toDir) * 2.2 + (clear / look) * 2.0 + bonus - penalty
+	if clear < 4 then score -= 3 end
+
+	if state.lastDir then score += dirVec:Dot(state.lastDir) * 0.6 end
+	if state.blockedDir and os.clock() < state.blockedUntil and dirVec:Dot(state.blockedDir) > 0.7 then
+		score -= 4
+	end
+	score += (math.random() - 0.5) * 0.2
+
+	return score, reach
+end
+
+local function pickBestDirection(toDir, flatDist, targetY)
+	local myPos = root.Position
+	local feetY = getFeetY()
+	local maxH = getJumpHeight() + 0.5
+	local best, bestScore, bestReach
+	local base = math.atan2(toDir.Z, toDir.X)
+
+	for i = 0, CONFIG.Directions - 1 do
+		local a = base + (i / CONFIG.Directions) * math.pi * 2
+		local dirVec = Vector3.new(math.cos(a), 0, math.sin(a))
+		local score, reach = evaluate(dirVec, toDir, flatDist, targetY, myPos, feetY, maxH)
+		if not bestScore or score > bestScore then
+			best, bestScore, bestReach = dirVec, score, reach
+		end
+	end
+	return best, bestReach
+end
+
+---------------------------------------------------------------------
+-- Truss climbing (fallback when the target is far above/below and there is no path)
+---------------------------------------------------------------------
+local function trussExtents(t)
+	local cf, s = t.CFrame, t.Size
+	local halfY = 0.5 * (math.abs(cf.RightVector.Y) * s.X
+		+ math.abs(cf.UpVector.Y) * s.Y
+		+ math.abs(cf.LookVector.Y) * s.Z)
+	return t.Position.Y + halfY, t.Position.Y - halfY -- top, bottom
+end
+
+local function clearTruss()
+	state.truss = nil
+	state.wasClimbing = false
+	state.trussCooldown = os.clock() + 4
+end
+
+local function findTruss(tpos)
+	local feetY = getFeetY()
+	local dy = tpos.Y - feetY
+	local want = (dy > 8 and "up") or (dy < -8 and "down") or nil
+	if not want then return nil end
+
+	overlap.FilterDescendantsInstances = rayParams.FilterDescendantsInstances
+	local parts = Workspace:GetPartBoundsInRadius(root.Position, CONFIG.TrussSearchRadius, overlap)
+
+	local best, bestScore
+	for _, p in ipairs(parts) do
+		if p:IsA("TrussPart") and p.CanCollide then
+			local top, bottom = trussExtents(p)
+			local ok = false
+			if want == "up" then
+				ok = bottom <= feetY + 3 and top > feetY + 6
+			else
+				ok = top >= feetY - 1 and bottom < feetY - 6
+			end
+			if ok then
+				local score = -flat(p.Position - root.Position).Magnitude
+					- flat(p.Position - tpos).Magnitude * 0.5
+				if not bestScore or score > bestScore then
+					best, bestScore = p, score
+				end
+			end
+		end
+	end
+	return best, want
+end
+
+local function handleTruss()
+	local t = state.truss
+	if not t or not t.Parent or os.clock() > state.trussUntil then
+		clearTruss()
+		return false
+	end
+	if humanoid:GetState() == Enum.HumanoidStateType.Climbing then
+		state.wasClimbing = true
+		return true
+	end
+	if state.wasClimbing then
+		clearTruss()
+		return false
+	end
+	humanoid:MoveTo(Vector3.new(t.Position.X, root.Position.Y, t.Position.Z))
+	return true
+end
+
+local function climbStep() -- every frame while on a truss
+	local t = state.truss
+	if not t or not t.Parent then return end
+	if humanoid:GetState() ~= Enum.HumanoidStateType.Climbing then return end
+
+	local look = flat(root.CFrame.LookVector)
+	if look.Magnitude < 0.01 then return end
+	look = look.Unit
+
+	if state.climbDir == "up" then
+		humanoid:Move(look, false)
+	else
+		humanoid:Move(-look, false)
+		local _, bottom = trussExtents(t)
+		local g = Workspace:Raycast(
+			root.Position,
+			Vector3.new(0, -(humanoid.HipHeight + root.Size.Y / 2 + 4), 0),
+			rayParams
+		)
+		if g or getFeetY() <= bottom + 3 then
+			humanoid.Jump = true
+		end
+	end
+end
+
+---------------------------------------------------------------------
+-- Main think
+---------------------------------------------------------------------
+local function resetMovement()
+	state.holding = false
+	state.waypoints = nil
+	state.truss = nil
+	state.wasClimbing = false
+	state.lastDir = nil
+	state.stuckTicks, state.stuckCount = 0, 0
+	state.steerUntil = 0
+	state.pathFailUntil = 0
+end
+
+local function stopFollowing()
+	state.target = nil
+	resetMovement()
+	if state.active then
+		state.active = false
+		if humanoid and root then humanoid:MoveTo(root.Position) end
+		setControls(true)
+	end
+end
+
+local function think()
+	if not (character and humanoid and root and humanoid.Health > 0) then return end
+	if not state.enabled then return end
+if not isBear() then stopFollowing() return end
+	refreshRayFilter()
+
+	-- 1) choose the closest living survivor
+	local target, tRoot = pickTarget()
+	if target ~= state.target then
+		local hadTarget = state.target ~= nil
+		state.target = target
+		resetMovement()
+		if target then
+			local d = CONFIG.ReactionDelay
+			state.pauseUntil = os.clock() + d[1] + math.random() * (d[2] - d[1])
+			if hadTarget and state.active then humanoid:MoveTo(root.Position) end
+		end
+	end
+	if not target then
+		stopFollowing()
+		return
+	end
+	if os.clock() < state.pauseUntil then return end
+
+	if not state.active then
+		state.active = true
+		state.lastPos = root.Position
+		setControls(false)
+	end
+
+	local now = os.clock()
+	local tpos = tRoot.Position
+
+	-- 2) already close enough: stand next to him
+	local dist = (tpos - root.Position).Magnitude
+	if state.holding then
+		if dist > CONFIG.ResumeDistance then state.holding = false end
+	elseif dist <= CONFIG.FollowDistance then
+		state.holding = true
+	end
+	if state.holding then
+		humanoid:MoveTo(root.Position)
+		state.waypoints = nil
+		state.stuckTicks = 0
+		state.lastPos = root.Position
+		return
+	end
+
+	-- 3) busy with a truss
+	if state.truss then
+		state.lastPos = root.Position
+		if handleTruss() then return end
+	end
+
+	-- 4) stuck detection
+	local moved = (root.Position - state.lastPos).Magnitude
+	state.lastPos = root.Position
+	if moved < 0.8 then
+		state.stuckTicks += 1
+	else
+		state.stuckTicks = 0
+		if moved > 2 then state.stuckCount = 0 end
+	end
+	if state.stuckTicks >= 3 then
+		state.stuckTicks = 0
+		state.stuckCount += 1
+		state.blockedDir = state.lastDir
+		state.blockedUntil = now + 1.5
+		state.lastPathTime = 0 -- force a new path
+		jump()
+		if state.stuckCount >= 2 then
+			state.stuckCount = 0
+			state.steerUntil = now + 2 -- steer by ourselves for a moment
+		end
+	end
+
+	-- 5) straight line is free: just walk to him
+	if now >= state.steerUntil and lineWalkable(tpos) then
+		state.waypoints = nil
+		humanoid:MoveTo(tpos)
+		if dist > 20 and math.random() < 0.02 then jump() end -- tiny hop, feels human
+		return
+	end
+
+	-- 6) walls in the way: use pathfinding
+	if now >= state.pathFailUntil and now >= state.steerUntil then
+		if not state.waypoints
+			or now - state.lastPathTime > CONFIG.RepathInterval
+			or (state.pathGoal and (state.pathGoal - tpos).Magnitude > 10) then
+			requestPath(tpos)
+		end
+		if state.waypoints and followPath() then return end
+	end
+
+	-- 7) fallback: no path (target on a roof, ledge, etc.) -> steer + truss + drop
+	local pathUnavailable = now < state.pathFailUntil or now < state.steerUntil
+
+	if CONFIG.AllowTruss and pathUnavailable and now > state.trussCooldown then
+		local t, dir = findTruss(tpos)
+		if t then
+			state.truss = t
+			state.climbDir = dir
+			state.wasClimbing = false
+			state.trussUntil = now + 10
+			humanoid:MoveTo(Vector3.new(t.Position.X, root.Position.Y, t.Position.Z))
+			return
+		else
+			state.trussCooldown = now + 1.5
+		end
+	end
+
+	local toFlat = flat(tpos - root.Position)
+	local flatDist = toFlat.Magnitude
+	local toDir = flatDist > 0.5 and toFlat.Unit or flat(root.CFrame.LookVector).Unit
+
+	local dirVec, reach = pickBestDirection(toDir, flatDist, tpos.Y)
+	if not dirVec then return end
+	state.lastDir = dirVec
+
+	local wobble = (math.random() - 0.5) * 0.25
+	local c, s = math.cos(wobble), math.sin(wobble)
+	local moveDir = Vector3.new(dirVec.X * c - dirVec.Z * s, 0, dirVec.X * s + dirVec.Z * c)
+
+	if CONFIG.AllowLedgeClimb then
+		local feetY = getFeetY()
+		local hit = frontHit(root.Position, feetY, moveDir, 4.5)
+		if hit and ledgeHeight(hit, moveDir, feetY, getJumpHeight() + 0.5) then
+			jump()
+		end
+	end
+
+	humanoid:MoveTo(root.Position + moveDir * math.max(math.min(reach, flatDist + 1), 6))
+end
+
+local function onCharacter(c)
+	character = c
+	humanoid = c:WaitForChild("Humanoid")
+	root = c:WaitForChild("HumanoidRootPart")
+	state.target = nil
+	state.active = false
+	state.controlsDisabled = false
+	resetMovement()
+	humanoid.Died:Connect(function() setControls(true) end)
+end
+
+if player.Character then onCharacter(player.Character) end
+player.CharacterAdded:Connect(onCharacter)
+
+BearTab:AddToggle({
+	Name = "Bear Auto Play (BETA)",
+	Default = false,
+	Callback = function(enabled)
+		state.enabled = enabled
+		if not enabled then
+			stopFollowing()
+		else
+			state.pauseUntil = 0
+		end
+	end
+})
+
+local acc = 0
+RunService.Heartbeat:Connect(function(dt)
+	if state.active and state.truss and humanoid and root then
+		climbStep()
+	end
+	acc += dt
+	if acc >= CONFIG.ThinkInterval then
+		acc = 0
+		think()
+	end
+end)
+end
+
 local PluginsFolder = "AlphaGui"
 
 local function LoadPlugins()
