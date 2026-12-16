@@ -763,27 +763,53 @@ function OrionLib:MakeWindow(WindowConfig)
         for _, child in next, SearchResults:GetChildren() do
             if child:IsA("TextButton") then child:Destroy() end
         end
-        local query = string.lower(string.gsub(SearchBox.Text, "^%s*(.-)%s*$", "%1"))
-        if #query < 1 then
-            SearchResults.Visible = false
-            SearchResults.Size = UDim2.new(0, 330, 0, 0)
-            return
+
+local function RefreshElementSearch()
+    for _, child in ipairs(SearchResults:GetChildren()) do
+        if child:IsA("TextButton") or child.Name == "EmptyMessage" then
+            child:Destroy()
         end
-        local matches = {}
-        for _, tabButton in next, TabHolder:GetChildren() do
-            if tabButton:IsA("TextButton") then
-                local tabName = tabButton:FindFirstChild("Title") and tabButton.Title.Text or "Tab"
-                local containerValue = tabButton:FindFirstChild("SearchContainer")
-                local tabContainer = containerValue and containerValue.Value
-                if tabContainer then
-                    for _, descendant in next, tabContainer:GetDescendants() do
-                        if descendant:IsA("TextLabel") and (descendant.Name == "Title" or descendant.Name == "Content") then
-                            local textValue = descendant.Text or ""
+    end
+
+    local query = string.lower(
+        string.match(SearchBox.Text, "^%s*(.-)%s*$") or ""
+    )
+
+    if query == "" then
+        SearchResults.Visible = false
+        SearchResults.Size = UDim2.new(0, 330, 0, 0)
+        return
+    end
+
+    local matches = {}
+
+    for _, tabButton in ipairs(TabHolder:GetChildren()) do
+        if tabButton:IsA("TextButton") then
+            local tabName = tabButton.Title.Text
+            local containerValue = tabButton:FindFirstChild("SearchContainer")
+            local tabContainer = containerValue and containerValue.Value
+
+            if tabContainer then
+                for _, descendant in ipairs(tabContainer:GetDescendants()) do
+                    if descendant:IsA("TextLabel") or descendant:IsA("TextButton") then
+                        local textValue = descendant.Text or ""
+
+                        if textValue ~= "" then
                             local parentFrame = descendant.Parent
-                            if parentFrame and parentFrame:IsA("GuiObject") and string.find(string.lower(textValue), query, 1, true) then
+
+                            if parentFrame and parentFrame:IsA("GuiObject")
+                                and string.find(string.lower(textValue), query, 1, true) then
+
                                 local key = parentFrame:GetFullName()
+
                                 if not matches[key] then
-                                    matches[key] = {frame = parentFrame, container = tabContainer, tab = tabButton, title = textValue, tabName = tabName}
+                                    matches[key] = {
+                                        frame = parentFrame,
+                                        container = tabContainer,
+                                        tab = tabButton,
+                                        title = textValue,
+                                        tabName = tabName
+                                    }
                                 end
                             end
                         end
@@ -791,47 +817,69 @@ function OrionLib:MakeWindow(WindowConfig)
                 end
             end
         end
-        local ordered = {}
-        for _, result in pairs(matches) do table.insert(ordered, result) end
-        table.sort(ordered, function(a, b) return string.lower(a.title) < string.lower(b.title) end)
-        local shown = math.min(#ordered, 7)
-        for i = 1, shown do
-            local result = ordered[i]
-            local button = Instance.new("TextButton")
-            button.Name = "SearchResult"
-            button.Size = UDim2.new(1, -4, 0, 34)
-            button.BackgroundColor3 = OrionLib.Themes[OrionLib.SelectedTheme].Main
-            button.BackgroundTransparency = 0.15
-            button.BorderSizePixel = 0
-            button.Text = "  " .. result.title .. "   ·   " .. result.tabName
-            button.TextColor3 = OrionLib.Themes[OrionLib.SelectedTheme].Text
-            button.TextSize = 12
-            button.Font = Enum.Font.Gotham
-            button.TextXAlignment = Enum.TextXAlignment.Left
-            button.LayoutOrder = i
-            button.ZIndex = 31
-            button.Parent = SearchResults
-            Instance.new("UICorner", button).CornerRadius = UDim.new(0, 6)
-            button.MouseButton1Click:Connect(function()
-                SelectSearchResult(result.frame, result.container, result.tab)
-            end)
-        end
-        local resultHeight = shown > 0 and (shown * 37 + 10) or 38
-        SearchResults.Size = UDim2.new(0, 330, 0, math.min(resultHeight, 270))
-        SearchResults.CanvasSize = UDim2.new(0, 0, 0, shown * 37 + 10)
-        SearchResults.Visible = true
-        if shown == 0 then
-            local empty = Instance.new("TextLabel")
-            empty.Size = UDim2.new(1, -10, 0, 30)
-            empty.BackgroundTransparency = 1
-            empty.Text = "No matching functions found"
-            empty.TextColor3 = OrionLib.Themes[OrionLib.SelectedTheme].TextDark
-            empty.TextSize = 12
-            empty.Font = Enum.Font.Gotham
-            empty.ZIndex = 31
-            empty.Parent = SearchResults
-        end
     end
+
+    local ordered = {}
+
+    for _, result in pairs(matches) do
+        table.insert(ordered, result)
+    end
+
+    table.sort(ordered, function(a, b)
+        return string.lower(a.title) < string.lower(b.title)
+    end)
+
+    local shown = math.min(#ordered, 7)
+
+    for i = 1, shown do
+        local result = ordered[i]
+
+        local button = Instance.new("TextButton")
+        button.Name = "SearchResult"
+        button.Size = UDim2.new(1, -4, 0, 34)
+        button.BackgroundColor3 = OrionLib.Themes[OrionLib.SelectedTheme].Main
+        button.BackgroundTransparency = 0.15
+        button.BorderSizePixel = 0
+        button.Text = " " .. result.title .. " · " .. result.tabName
+        button.TextColor3 = OrionLib.Themes[OrionLib.SelectedTheme].Text
+        button.TextSize = 12
+        button.Font = Enum.Font.Gotham
+        button.TextXAlignment = Enum.TextXAlignment.Left
+        button.LayoutOrder = i
+        button.ZIndex = 31
+        button.Parent = SearchResults
+
+        Instance.new("UICorner", button).CornerRadius = UDim.new(0, 6)
+
+        button.MouseButton1Click:Connect(function()
+            SelectSearchResult(
+                result.frame,
+                result.container,
+                result.tab
+            )
+        end)
+    end
+
+    if shown == 0 then
+        local empty = Instance.new("TextLabel")
+        empty.Name = "EmptyMessage"
+        empty.Size = UDim2.new(1, -10, 0, 30)
+        empty.BackgroundTransparency = 1
+        empty.Text = "No matching functions found"
+        empty.TextColor3 = OrionLib.Themes[OrionLib.SelectedTheme].TextDark
+        empty.TextSize = 12
+        empty.Font = Enum.Font.Gotham
+        empty.ZIndex = 31
+        empty.Parent = SearchResults
+    end
+
+    local resultHeight = shown > 0 and (shown * 37 + 10) or 38
+
+    SearchResults.Size = UDim2.new(0, 330, 0, math.min(resultHeight, 270))
+    SearchResults.CanvasSize = UDim2.new(0, 0, 0, resultHeight)
+    SearchResults.Visible = true
+end
+
     AddConnection(SearchBox:GetPropertyChangedSignal("Text"), RefreshElementSearch)
     AddConnection(UserInputService.InputBegan, function(input)
         if input.KeyCode == Enum.KeyCode.Escape and SearchResults.Visible then
