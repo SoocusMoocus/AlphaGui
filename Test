@@ -760,11 +760,6 @@ function OrionLib:MakeWindow(WindowConfig)
     end
 
     local function RefreshElementSearch()
-        for _, child in next, SearchResults:GetChildren() do
-            if child:IsA("TextButton") then child:Destroy() end
-        end
-
-local function RefreshElementSearch()
     for _, child in ipairs(SearchResults:GetChildren()) do
         if child:IsA("TextButton") or child.Name == "EmptyMessage" then
             child:Destroy()
