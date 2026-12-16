@@ -166,16 +166,16 @@ local function MakeElement(ElementName, ...)
 end
 
 local function SetProps(Element, Props)
-	table.foreach(Props, function(Property, Value)
+	for Property, Value in pairs(Props) do
 		Element[Property] = Value
-	end)
+	end
 	return Element
 end
 
 local function SetChildren(Element, Children)
-	table.foreach(Children, function(_, Child)
+	for _, Child in pairs(Children) do
 		Child.Parent = Element
-	end)
+	end
 	return Element
 end
 
@@ -230,19 +230,19 @@ end
 
 local function LoadCfg(Config)
 	local Data = HttpService:JSONDecode(Config)
-	table.foreach(Data, function(a,b)
+	for a, b in pairs(Data) do
 		if OrionLib.Flags[a] then
-			spawn(function() 
+			spawn(function()
 				if OrionLib.Flags[a].Type == "Colorpicker" then
 					OrionLib.Flags[a]:Set(UnpackColor(b))
 				else
 					OrionLib.Flags[a]:Set(b)
-				end    
+				end
 			end)
 		else
-			warn("Orion Library Config Loader - Could not find ", a ,b)
+			warn("Orion Library Config Loader - Could not find ", a, b)
 		end
-	end)
+	end
 end
 
 local function SaveCfg(Name)
