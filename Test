@@ -13,16 +13,26 @@ local OrionLib = {
 	Connections = {},
 	Flags = {},
 	Themes = {
-		Default = {
-			Main = Color3.fromRGB(25, 25, 25),
-			Second = Color3.fromRGB(32, 32, 32),
-			Stroke = Color3.fromRGB(60, 60, 60),
-			Divider = Color3.fromRGB(60, 60, 60),
-			Text = Color3.fromRGB(240, 240, 240),
-			TextDark = Color3.fromRGB(150, 150, 150)
-		}
-	},
-	SelectedTheme = "Default",
+        Default = {
+            Main = Color3.fromRGB(15, 18, 25),
+            Second = Color3.fromRGB(23, 29, 40),
+            Stroke = Color3.fromRGB(43, 55, 73),
+            Divider = Color3.fromRGB(39, 51, 68),
+            Text = Color3.fromRGB(239, 244, 252),
+            TextDark = Color3.fromRGB(145, 160, 181),
+            Accent = Color3.fromRGB(59, 130, 246)
+        },
+        ModernBlue = {
+            Main = Color3.fromRGB(13, 17, 24),
+            Second = Color3.fromRGB(22, 29, 40),
+            Stroke = Color3.fromRGB(42, 55, 73),
+            Divider = Color3.fromRGB(35, 48, 66),
+            Text = Color3.fromRGB(241, 246, 255),
+            TextDark = Color3.fromRGB(145, 161, 184),
+            Accent = Color3.fromRGB(59, 130, 246)
+        }
+    },
+	SelectedTheme = "ModernBlue",
 	Folder = nil,
 	SaveCfg = false
 }
@@ -384,7 +394,7 @@ local NotificationHolder = SetProps(SetChildren(MakeElement("TFrame"), {
 		HorizontalAlignment = Enum.HorizontalAlignment.Center,
 		SortOrder = Enum.SortOrder.LayoutOrder,
 		VerticalAlignment = Enum.VerticalAlignment.Bottom,
-		Padding = UDim.new(0, 5)
+		Padding = UDim.new(0, 9)
 	})
 }), {
 	Position = UDim2.new(1, -25, 1, -25),
@@ -535,7 +545,7 @@ function OrionLib:MakeWindow(WindowConfig)
 	})
 
 	local WindowStuff = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 10), {
-		Size = UDim2.new(0, 150, 1, -50),
+		Size = UDim2.new(0, 170, 1, -50),
 		Position = UDim2.new(0, 0, 0, 50)
 	}), {
 		AddThemeObject(SetProps(MakeElement("Frame"), {
@@ -607,9 +617,10 @@ function OrionLib:MakeWindow(WindowConfig)
 
 	local MainWindow = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 10), {
 		Parent = Orion,
-		Position = UDim2.new(0.5, -307, 0.5, -172),
-		Size = UDim2.new(0, 615, 0, 344),
-		ClipsDescendants = true
+		Position = UDim2.new(0.5, 0, 0.5, 0),
+		Size = UDim2.new(0, 720, 0, 460),
+		ClipsDescendants = true,
+        AnchorPoint = Vector2.new(0.5, 0.5)
 	}), {
 		--SetProps(MakeElement("Image", "rbxassetid://3523728077"), {
 		--	AnchorPoint = Vector2.new(0.5, 0.5),
@@ -641,6 +652,193 @@ function OrionLib:MakeWindow(WindowConfig)
 		WindowStuff
 	}), "Main")
 
+    -- Scale the complete interface to fit desktop and mobile viewports.
+    local WindowScale = Instance.new("UIScale")
+    WindowScale.Scale = 1
+    WindowScale.Parent = MainWindow
+
+    local function UpdateWindowScale()
+        local Camera = workspace.CurrentCamera
+        if not Camera then return end
+        local Viewport = Camera.ViewportSize
+        local ScaleX = (Viewport.X - 24) / 720
+        local ScaleY = (Viewport.Y - 24) / 460
+        WindowScale.Scale = math.clamp(math.min(ScaleX, ScaleY), 0.42, 1.05)
+    end
+
+    UpdateWindowScale()
+    if workspace.CurrentCamera then
+        AddConnection(workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"), UpdateWindowScale)
+    end
+
+    local WindowOutline = MakeElement("Stroke", OrionLib.Themes[OrionLib.SelectedTheme].Stroke, 1)
+    WindowOutline.Transparency = 0.12
+    WindowOutline.Parent = MainWindow
+
+    -- Global element search: searches controls inside every tab, not tab names.
+    local SearchBox = Instance.new("TextBox")
+    SearchBox.Name = "ElementSearch"
+    SearchBox.Size = UDim2.new(0, 290, 0, 30)
+    SearchBox.Position = UDim2.new(0, 245, 0, 10)
+    SearchBox.BackgroundColor3 = OrionLib.Themes[OrionLib.SelectedTheme].Second
+    SearchBox.BackgroundTransparency = 0.08
+    SearchBox.TextColor3 = OrionLib.Themes[OrionLib.SelectedTheme].Text
+    SearchBox.PlaceholderColor3 = OrionLib.Themes[OrionLib.SelectedTheme].TextDark
+    SearchBox.PlaceholderText = "Search script functions..."
+    SearchBox.Text = ""
+    SearchBox.TextSize = 13
+    SearchBox.Font = Enum.Font.Gotham
+    SearchBox.ClearTextOnFocus = false
+    SearchBox.TextXAlignment = Enum.TextXAlignment.Left
+    SearchBox.ZIndex = 20
+    SearchBox.Parent = MainWindow.TopBar
+    Instance.new("UICorner", SearchBox).CornerRadius = UDim.new(0, 8)
+    local SearchPadding = Instance.new("UIPadding")
+    SearchPadding.PaddingLeft = UDim.new(0, 10)
+    SearchPadding.Parent = SearchBox
+    local SearchStroke = Instance.new("UIStroke")
+    SearchStroke.Color = OrionLib.Themes[OrionLib.SelectedTheme].Stroke
+    SearchStroke.Transparency = 0.25
+    SearchStroke.Parent = SearchBox
+
+    local SearchResults = Instance.new("ScrollingFrame")
+    SearchResults.Name = "ElementSearchResults"
+    SearchResults.Size = UDim2.new(0, 330, 0, 0)
+    SearchResults.Position = UDim2.new(0, 225, 0, 44)
+    SearchResults.BackgroundColor3 = OrionLib.Themes[OrionLib.SelectedTheme].Second
+    SearchResults.BorderSizePixel = 0
+    SearchResults.ScrollBarThickness = 3
+    SearchResults.CanvasSize = UDim2.new(0, 0, 0, 0)
+    SearchResults.Visible = false
+    SearchResults.ZIndex = 30
+    SearchResults.Parent = MainWindow
+    Instance.new("UICorner", SearchResults).CornerRadius = UDim.new(0, 8)
+    local ResultsStroke = Instance.new("UIStroke")
+    ResultsStroke.Color = OrionLib.Themes[OrionLib.SelectedTheme].Stroke
+    ResultsStroke.Transparency = 0.15
+    ResultsStroke.Parent = SearchResults
+    local ResultsLayout = Instance.new("UIListLayout")
+    ResultsLayout.Padding = UDim.new(0, 3)
+    ResultsLayout.SortOrder = Enum.SortOrder.LayoutOrder
+    ResultsLayout.Parent = SearchResults
+    local ResultsPadding = Instance.new("UIPadding")
+    ResultsPadding.PaddingTop = UDim.new(0, 5)
+    ResultsPadding.PaddingBottom = UDim.new(0, 5)
+    ResultsPadding.PaddingLeft = UDim.new(0, 5)
+    ResultsPadding.PaddingRight = UDim.new(0, 5)
+    ResultsPadding.Parent = SearchResults
+
+    local function SelectSearchResult(Target, TargetContainer, TabButton)
+        for _, Tab in next, TabHolder:GetChildren() do
+            if Tab:IsA("TextButton") and Tab:FindFirstChild("Title") then
+                Tab.Title.Font = Enum.Font.GothamSemibold
+                TweenService:Create(Tab, TweenInfo.new(0.15), {BackgroundTransparency = 1}):Play()
+                TweenService:Create(Tab.Ico, TweenInfo.new(0.15), {ImageTransparency = 0.4}):Play()
+                TweenService:Create(Tab.Title, TweenInfo.new(0.15), {TextTransparency = 0.4}):Play()
+            end
+        end
+        for _, ItemContainer in next, MainWindow:GetChildren() do
+            if ItemContainer.Name == "ItemContainer" then ItemContainer.Visible = false end
+        end
+        TargetContainer.Visible = true
+        TabButton.BackgroundTransparency = 0.84
+        TabButton.Ico.ImageTransparency = 0
+        TabButton.Title.TextTransparency = 0
+        TabButton.Title.Font = Enum.Font.GothamBlack
+        SearchResults.Visible = false
+        SearchBox:ReleaseFocus()
+        SearchBox.Text = ""
+        task.defer(function()
+            local relativeY = Target.AbsolutePosition.Y - TargetContainer.AbsolutePosition.Y + TargetContainer.CanvasPosition.Y - 12
+            TargetContainer.CanvasPosition = Vector2.new(0, math.max(0, relativeY))
+            TweenService:Create(Target, TweenInfo.new(0.2), {BackgroundTransparency = 0.35}):Play()
+            task.wait(0.35)
+            if Target and Target.Parent then
+                TweenService:Create(Target, TweenInfo.new(0.25), {BackgroundTransparency = 0}):Play()
+            end
+        end)
+    end
+
+    local function RefreshElementSearch()
+        for _, child in next, SearchResults:GetChildren() do
+            if child:IsA("TextButton") then child:Destroy() end
+        end
+        local query = string.lower(string.gsub(SearchBox.Text, "^%s*(.-)%s*$", "%1"))
+        if #query < 1 then
+            SearchResults.Visible = false
+            SearchResults.Size = UDim2.new(0, 330, 0, 0)
+            return
+        end
+        local matches = {}
+        for _, tabButton in next, TabHolder:GetChildren() do
+            if tabButton:IsA("TextButton") then
+                local tabName = tabButton:FindFirstChild("Title") and tabButton.Title.Text or "Tab"
+                local containerValue = tabButton:FindFirstChild("SearchContainer")
+                local tabContainer = containerValue and containerValue.Value
+                if tabContainer then
+                    for _, descendant in next, tabContainer:GetDescendants() do
+                        if descendant:IsA("TextLabel") and (descendant.Name == "Title" or descendant.Name == "Content") then
+                            local textValue = descendant.Text or ""
+                            local parentFrame = descendant.Parent
+                            if parentFrame and parentFrame:IsA("GuiObject") and string.find(string.lower(textValue), query, 1, true) then
+                                local key = parentFrame:GetFullName()
+                                if not matches[key] then
+                                    matches[key] = {frame = parentFrame, container = tabContainer, tab = tabButton, title = textValue, tabName = tabName}
+                                end
+                            end
+                        end
+                    end
+                end
+            end
+        end
+        local ordered = {}
+        for _, result in pairs(matches) do table.insert(ordered, result) end
+        table.sort(ordered, function(a, b) return string.lower(a.title) < string.lower(b.title) end)
+        local shown = math.min(#ordered, 7)
+        for i = 1, shown do
+            local result = ordered[i]
+            local button = Instance.new("TextButton")
+            button.Name = "SearchResult"
+            button.Size = UDim2.new(1, -4, 0, 34)
+            button.BackgroundColor3 = OrionLib.Themes[OrionLib.SelectedTheme].Main
+            button.BackgroundTransparency = 0.15
+            button.BorderSizePixel = 0
+            button.Text = "  " .. result.title .. "   ·   " .. result.tabName
+            button.TextColor3 = OrionLib.Themes[OrionLib.SelectedTheme].Text
+            button.TextSize = 12
+            button.Font = Enum.Font.Gotham
+            button.TextXAlignment = Enum.TextXAlignment.Left
+            button.LayoutOrder = i
+            button.ZIndex = 31
+            button.Parent = SearchResults
+            Instance.new("UICorner", button).CornerRadius = UDim.new(0, 6)
+            button.MouseButton1Click:Connect(function()
+                SelectSearchResult(result.frame, result.container, result.tab)
+            end)
+        end
+        local resultHeight = shown > 0 and (shown * 37 + 10) or 38
+        SearchResults.Size = UDim2.new(0, 330, 0, math.min(resultHeight, 270))
+        SearchResults.CanvasSize = UDim2.new(0, 0, 0, shown * 37 + 10)
+        SearchResults.Visible = true
+        if shown == 0 then
+            local empty = Instance.new("TextLabel")
+            empty.Size = UDim2.new(1, -10, 0, 30)
+            empty.BackgroundTransparency = 1
+            empty.Text = "No matching functions found"
+            empty.TextColor3 = OrionLib.Themes[OrionLib.SelectedTheme].TextDark
+            empty.TextSize = 12
+            empty.Font = Enum.Font.Gotham
+            empty.ZIndex = 31
+            empty.Parent = SearchResults
+        end
+    end
+    AddConnection(SearchBox:GetPropertyChangedSignal("Text"), RefreshElementSearch)
+    AddConnection(UserInputService.InputBegan, function(input)
+        if input.KeyCode == Enum.KeyCode.Escape and SearchResults.Visible then
+            SearchResults.Visible = false
+        end
+    end)
+
 	if WindowConfig.ShowIcon then
 		WindowName.Position = UDim2.new(0, 50, 0, -24)
 		local WindowIcon = SetProps(MakeElement("Image", WindowConfig.Icon), {
@@ -671,7 +869,7 @@ function OrionLib:MakeWindow(WindowConfig)
 
 	AddConnection(MinimizeBtn.MouseButton1Up, function()
 		if Minimized then
-			TweenService:Create(MainWindow, TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Size = UDim2.new(0, 615, 0, 344)}):Play()
+			TweenService:Create(MainWindow, TweenInfo.new(0.5, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {Size = UDim2.new(0, 720, 0, 460)}):Play()
 			MinimizeBtn.Ico.Image = "rbxassetid://7072719338"
 			wait(.02)
 			MainWindow.ClipsDescendants = false
@@ -734,19 +932,21 @@ function OrionLib:MakeWindow(WindowConfig)
 		TabConfig.PremiumOnly = TabConfig.PremiumOnly or false
 
 		local TabFrame = SetChildren(SetProps(MakeElement("Button"), {
-			Size = UDim2.new(1, 0, 0, 30),
+			Size = UDim2.new(1, 0, 0, 38),
+            BackgroundColor3 = OrionLib.Themes[OrionLib.SelectedTheme].Accent,
+            BackgroundTransparency = 1,
 			Parent = TabHolder
 		}), {
 			AddThemeObject(SetProps(MakeElement("Image", TabConfig.Icon), {
 				AnchorPoint = Vector2.new(0, 0.5),
 				Size = UDim2.new(0, 18, 0, 18),
-				Position = UDim2.new(0, 10, 0.5, 0),
+				Position = UDim2.new(0, 12, 0.5, 0),
 				ImageTransparency = 0.4,
 				Name = "Ico"
 			}), "Text"),
 			AddThemeObject(SetProps(MakeElement("Label", TabConfig.Name, 14), {
-				Size = UDim2.new(1, -35, 1, 0),
-				Position = UDim2.new(0, 35, 0, 0),
+				Size = UDim2.new(1, -48, 1, 0),
+				Position = UDim2.new(0, 40, 0, 0),
 				Font = Enum.Font.GothamSemibold,
 				TextTransparency = 0.4,
 				Name = "Title"
@@ -758,8 +958,8 @@ function OrionLib:MakeWindow(WindowConfig)
 		end	
 
 		local Container = AddThemeObject(SetChildren(SetProps(MakeElement("ScrollFrame", Color3.fromRGB(255, 255, 255), 5), {
-			Size = UDim2.new(1, -150, 1, -50),
-			Position = UDim2.new(0, 150, 0, 50),
+			Size = UDim2.new(1, -170, 1, -50),
+			Position = UDim2.new(0, 170, 0, 50),
 			Parent = MainWindow,
 			Visible = false,
 			Name = "ItemContainer"
@@ -767,6 +967,12 @@ function OrionLib:MakeWindow(WindowConfig)
 			MakeElement("List", 0, 6),
 			MakeElement("Padding", 15, 10, 10, 15)
 		}), "Divider")
+        TabFrame:SetAttribute("SearchTabName", TabConfig.Name)
+        -- Keep a direct reference so search results are associated with the correct tab.
+        local TabContainerReference = Instance.new("ObjectValue")
+        TabContainerReference.Name = "SearchContainer"
+        TabContainerReference.Value = Container
+        TabContainerReference.Parent = TabFrame
 
 		AddConnection(Container.UIListLayout:GetPropertyChangedSignal("AbsoluteContentSize"), function()
 			Container.CanvasSize = UDim2.new(0, 0, 0, Container.UIListLayout.AbsoluteContentSize.Y + 30)
@@ -775,6 +981,7 @@ function OrionLib:MakeWindow(WindowConfig)
 		if FirstTab then
 			FirstTab = false
 			TabFrame.Ico.ImageTransparency = 0
+            TabFrame.BackgroundTransparency = 0.84
 			TabFrame.Title.TextTransparency = 0
 			TabFrame.Title.Font = Enum.Font.GothamBlack
 			Container.Visible = true
@@ -784,6 +991,7 @@ function OrionLib:MakeWindow(WindowConfig)
 			for _, Tab in next, TabHolder:GetChildren() do
 				if Tab:IsA("TextButton") then
 					Tab.Title.Font = Enum.Font.GothamSemibold
+                    TweenService:Create(Tab, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {BackgroundTransparency = 1}):Play()
 					TweenService:Create(Tab.Ico, TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {ImageTransparency = 0.4}):Play()
 					TweenService:Create(Tab.Title, TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {TextTransparency = 0.4}):Play()
 				end    
@@ -793,6 +1001,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					ItemContainer.Visible = false
 				end    
 			end  
+            TweenService:Create(TabFrame, TweenInfo.new(0.2, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {BackgroundTransparency = 0.84}):Play()
 			TweenService:Create(TabFrame.Ico, TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {ImageTransparency = 0}):Play()
 			TweenService:Create(TabFrame.Title, TweenInfo.new(0.25, Enum.EasingStyle.Quint, Enum.EasingDirection.Out), {TextTransparency = 0}):Play()
 			TabFrame.Title.Font = Enum.Font.GothamBlack
@@ -802,7 +1011,7 @@ function OrionLib:MakeWindow(WindowConfig)
 		local function GetElements(ItemParent)
 			local ElementFunction = {}
 			function ElementFunction:AddLabel(Text)
-				local LabelFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 5), {
+				local LabelFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 9), {
 					Size = UDim2.new(1, 0, 0, 30),
 					BackgroundTransparency = 0.7,
 					Parent = ItemParent
@@ -826,7 +1035,7 @@ function OrionLib:MakeWindow(WindowConfig)
 				Text = Text or "Text"
 				Content = Content or "Content"
 
-				local ParagraphFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 5), {
+				local ParagraphFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 9), {
 					Size = UDim2.new(1, 0, 0, 30),
 					BackgroundTransparency = 0.7,
 					Parent = ItemParent
@@ -872,7 +1081,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					Size = UDim2.new(1, 0, 1, 0)
 				})
 
-				local ButtonFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 5), {
+				local ButtonFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 9), {
 					Size = UDim2.new(1, 0, 0, 33),
 					Parent = ItemParent
 				}), {
@@ -920,7 +1129,7 @@ function OrionLib:MakeWindow(WindowConfig)
 				ToggleConfig.Name = ToggleConfig.Name or "Toggle"
 				ToggleConfig.Default = ToggleConfig.Default or false
 				ToggleConfig.Callback = ToggleConfig.Callback or function() end
-				ToggleConfig.Color = ToggleConfig.Color or Color3.fromRGB(9, 99, 195)
+				ToggleConfig.Color = ToggleConfig.Color or OrionLib.Themes[OrionLib.SelectedTheme].Accent
 				ToggleConfig.Flag = ToggleConfig.Flag or nil
 				ToggleConfig.Save = ToggleConfig.Save or false
 
@@ -930,7 +1139,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					Size = UDim2.new(1, 0, 1, 0)
 				})
 
-				local ToggleBox = SetChildren(SetProps(MakeElement("RoundFrame", ToggleConfig.Color, 0, 4), {
+				local ToggleBox = SetChildren(SetProps(MakeElement("RoundFrame", ToggleConfig.Color, 0, 8), {
 					Size = UDim2.new(0, 24, 0, 24),
 					Position = UDim2.new(1, -24, 0.5, 0),
 					AnchorPoint = Vector2.new(0.5, 0.5)
@@ -949,7 +1158,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					}),
 				})
 
-				local ToggleFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 5), {
+				local ToggleFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 9), {
 					Size = UDim2.new(1, 0, 0, 38),
 					Parent = ItemParent
 				}), {
@@ -1006,14 +1215,14 @@ function OrionLib:MakeWindow(WindowConfig)
 				SliderConfig.Default = SliderConfig.Default or 50
 				SliderConfig.Callback = SliderConfig.Callback or function() end
 				SliderConfig.ValueName = SliderConfig.ValueName or ""
-				SliderConfig.Color = SliderConfig.Color or Color3.fromRGB(9, 149, 98)
+				SliderConfig.Color = SliderConfig.Color or OrionLib.Themes[OrionLib.SelectedTheme].Accent
 				SliderConfig.Flag = SliderConfig.Flag or nil
 				SliderConfig.Save = SliderConfig.Save or false
 
 				local Slider = {Value = SliderConfig.Default, Save = SliderConfig.Save}
 				local Dragging = false
 
-				local SliderDrag = SetChildren(SetProps(MakeElement("RoundFrame", SliderConfig.Color, 0, 5), {
+				local SliderDrag = SetChildren(SetProps(MakeElement("RoundFrame", SliderConfig.Color, 0, 9), {
 					Size = UDim2.new(0, 0, 1, 0),
 					BackgroundTransparency = 0.3,
 					ClipsDescendants = true
@@ -1027,7 +1236,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					}), "Text")
 				})
 
-				local SliderBar = SetChildren(SetProps(MakeElement("RoundFrame", SliderConfig.Color, 0, 5), {
+				local SliderBar = SetChildren(SetProps(MakeElement("RoundFrame", SliderConfig.Color, 0, 9), {
 					Size = UDim2.new(1, -24, 0, 26),
 					Position = UDim2.new(0, 12, 0, 30),
 					BackgroundTransparency = 0.9
@@ -1045,7 +1254,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					SliderDrag
 				})
 
-				local SliderFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 4), {
+				local SliderFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 8), {
 					Size = UDim2.new(1, 0, 0, 65),
 					Parent = ItemParent
 				}), {
@@ -1123,7 +1332,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					Size = UDim2.new(1, 0, 1, 0)
 				})
 
-				local DropdownFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 5), {
+				local DropdownFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 9), {
 					Size = UDim2.new(1, 0, 0, 38),
 					Parent = ItemParent,
 					ClipsDescendants = true
@@ -1262,7 +1471,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					Size = UDim2.new(1, 0, 1, 0)
 				})
 
-				local BindBox = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 4), {
+				local BindBox = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 8), {
 					Size = UDim2.new(0, 24, 0, 24),
 					Position = UDim2.new(1, -12, 0.5, 0),
 					AnchorPoint = Vector2.new(1, 0.5)
@@ -1276,7 +1485,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					}), "Text")
 				}), "Main")
 
-				local BindFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 5), {
+				local BindFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 9), {
 					Size = UDim2.new(1, 0, 0, 38),
 					Parent = ItemParent
 				}), {
@@ -1392,7 +1601,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					ClearTextOnFocus = false
 				}), "Text")
 
-				local TextContainer = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 4), {
+				local TextContainer = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 8), {
 					Size = UDim2.new(0, 24, 0, 24),
 					Position = UDim2.new(1, -12, 0.5, 0),
 					AnchorPoint = Vector2.new(1, 0.5)
@@ -1402,7 +1611,7 @@ function OrionLib:MakeWindow(WindowConfig)
 				}), "Main")
 
 
-				local TextboxFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 5), {
+				local TextboxFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 9), {
 					Size = UDim2.new(1, 0, 0, 38),
 					Parent = ItemParent
 				}), {
@@ -1482,7 +1691,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					Visible = false,
 					Image = "rbxassetid://4155801252"
 				}, {
-					Create("UICorner", {CornerRadius = UDim.new(0, 5)}),
+					Create("UICorner", {CornerRadius = UDim.new(0, 9)}),
 					ColorSelection
 				})
 
@@ -1491,8 +1700,8 @@ function OrionLib:MakeWindow(WindowConfig)
 					Position = UDim2.new(1, -20, 0, 0),
 					Visible = false
 				}, {
-					Create("UIGradient", {Rotation = 270, Color = ColorSequence.new{ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 4)), ColorSequenceKeypoint.new(0.20, Color3.fromRGB(234, 255, 0)), ColorSequenceKeypoint.new(0.40, Color3.fromRGB(21, 255, 0)), ColorSequenceKeypoint.new(0.60, Color3.fromRGB(0, 255, 255)), ColorSequenceKeypoint.new(0.80, Color3.fromRGB(0, 17, 255)), ColorSequenceKeypoint.new(0.90, Color3.fromRGB(255, 0, 251)), ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 0, 4))},}),
-					Create("UICorner", {CornerRadius = UDim.new(0, 5)}),
+					Create("UIGradient", {Rotation = 270, Color = ColorSequence.new{ColorSequenceKeypoint.new(0.00, Color3.fromRGB(255, 0, 8)), ColorSequenceKeypoint.new(0.20, Color3.fromRGB(234, 255, 0)), ColorSequenceKeypoint.new(0.40, Color3.fromRGB(21, 255, 0)), ColorSequenceKeypoint.new(0.60, Color3.fromRGB(0, 255, 255)), ColorSequenceKeypoint.new(0.80, Color3.fromRGB(0, 17, 255)), ColorSequenceKeypoint.new(0.90, Color3.fromRGB(255, 0, 251)), ColorSequenceKeypoint.new(1.00, Color3.fromRGB(255, 0, 8))},}),
+					Create("UICorner", {CornerRadius = UDim.new(0, 9)}),
 					HueSelection
 				})
 
@@ -1516,7 +1725,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					Size = UDim2.new(1, 0, 1, 0)
 				})
 
-				local ColorpickerBox = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 4), {
+				local ColorpickerBox = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 8), {
 					Size = UDim2.new(0, 24, 0, 24),
 					Position = UDim2.new(1, -12, 0.5, 0),
 					AnchorPoint = Vector2.new(1, 0.5)
@@ -1524,7 +1733,7 @@ function OrionLib:MakeWindow(WindowConfig)
 					AddThemeObject(MakeElement("Stroke"), "Stroke")
 				}), "Main")
 
-				local ColorpickerFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 5), {
+				local ColorpickerFrame = AddThemeObject(SetChildren(SetProps(MakeElement("RoundFrame", Color3.fromRGB(255, 255, 255), 0, 9), {
 					Size = UDim2.new(1, 0, 0, 38),
 					Parent = ItemParent
 				}), {
@@ -1684,7 +1893,7 @@ function OrionLib:MakeWindow(WindowConfig)
 			Container:FindFirstChild("UIPadding"):Destroy()
 			SetChildren(SetProps(MakeElement("TFrame"), {
 				Size = UDim2.new(1, 0, 1, 0),
-				Parent = ItemParent
+				Parent = Container
 			}), {
 				AddThemeObject(SetProps(MakeElement("Image", "rbxassetid://3610239960"), {
 					Size = UDim2.new(0, 18, 0, 18),
