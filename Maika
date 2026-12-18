@@ -1,4 +1,4 @@
-local OrionLib = loadstring(game:HttpGet(('https://raw.githubusercontent.com/SoocusMoocus/AlphaGui/refs/heads/main/Maika')))()
+local OrionLib = loadstring(game:HttpGet(('https://raw.githubusercontent.com/SoocusMoocus/AlphaGui/refs/heads/main/OrionLoader')))()
 
 local Window = OrionLib:MakeWindow({
     Name = "Alpha Gui V14 ❄",
@@ -1484,24 +1484,6 @@ local function GetTargetTab(tabName, tabIcon)
     end
 
     -- Create a new tab only if it doesn't exist
-    local newTab = Window:MakeTab({
-        Name = tabName,
-        Icon = tabIcon or "rbxassetid://4483345998",
-        PremiumOnly = false
-    })
-
-    CreatedTabs[tabName] = newTab
-    return newTab
-end
-local function GetTargetTab(tabName, tabIcon)
-    if not tabName or tabName == "" then
-        return PluginsTab
-    end
-
-    if CreatedTabs[tabName] then
-        return CreatedTabs[tabName]
-    end
-
     local newTab = Window:MakeTab({
         Name = tabName,
         Icon = tabIcon or "rbxassetid://4483345998",
