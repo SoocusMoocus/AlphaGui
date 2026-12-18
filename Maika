@@ -1,7 +1,7 @@
-local OrionLib = loadstring(game:HttpGet(('https://raw.githubusercontent.com/SoocusMoocus/AlphaGui/refs/heads/main/OrionLoader')))()
+local OrionLib = loadstring(game:HttpGet(('https://raw.githubusercontent.com/SoocusMoocus/AlphaGui/refs/heads/main/Maika')))()
 
 local Window = OrionLib:MakeWindow({
-    Name = "Alpha Gui V13 ❄",
+    Name = "Alpha Gui V14 ❄",
     HidePremium = false,
     SaveConfig = true,
     ConfigFolder = "AlphaGui"
@@ -26,7 +26,7 @@ InfoTab:AddButton({
 })
 
 InfoTab:AddButton({
-    Name = "Last Updated on 24.11",
+    Name = "Last Updated on 18.12",
     Callback = function()
     end
 })
@@ -83,13 +83,6 @@ MainTab:AddButton({
     Name = "Infinite Yield",
     Callback = function()
         loadstring(game:HttpGet('https://raw.githubusercontent.com/EdgeIY/infiniteyield/master/source'))()
-    end    
-})
-
-EventTab:AddButton({
-    Name = "Sam Auto Kill",
-    Callback = function()
-        loadstring(game:HttpGet('https://raw.githubusercontent.com/SoocusMoocus/Sam-Kill/refs/heads/main/Auto.lua'))()
     end    
 })
 
@@ -1459,31 +1452,117 @@ end)
 end
 
 local PluginsFolder = "AlphaGui"
+local CreatedTabs = {}
+
+if not isfolder(PluginsFolder) then
+    makefolder(PluginsFolder)
+end
+
+local ExistingTabs = {
+    Info = InfoTab,
+    Main = MainTab,
+    Bear = BearTab,
+    Survivor = SurvivorTab,
+    Badges = BadgesTab,
+    Event = EventTab,
+    Plugins = PluginsTab
+}
+
+local function GetTargetTab(tabName, tabIcon)
+    if not tabName or tabName == "" then
+        return PluginsTab
+    end
+
+    -- First check existing Alpha GUI tabs
+    if ExistingTabs[tabName] then
+        return ExistingTabs[tabName]
+    end
+
+    -- Then check plugin-created tabs
+    if CreatedTabs[tabName] then
+        return CreatedTabs[tabName]
+    end
+
+    -- Create a new tab only if it doesn't exist
+    local newTab = Window:MakeTab({
+        Name = tabName,
+        Icon = tabIcon or "rbxassetid://4483345998",
+        PremiumOnly = false
+    })
+
+    CreatedTabs[tabName] = newTab
+    return newTab
+end
+local function GetTargetTab(tabName, tabIcon)
+    if not tabName or tabName == "" then
+        return PluginsTab
+    end
+
+    if CreatedTabs[tabName] then
+        return CreatedTabs[tabName]
+    end
+
+    local newTab = Window:MakeTab({
+        Name = tabName,
+        Icon = tabIcon or "rbxassetid://4483345998",
+        PremiumOnly = false
+    })
+
+    CreatedTabs[tabName] = newTab
+    return newTab
+end
+
+local function AddElement(item, defaultTab)
+    if type(item) ~= "table" then return end
+
+    local targetTab = item.Tab and GetTargetTab(item.Tab, item.Icon) or defaultTab
+
+    if item.Type == "Toggle" then
+        targetTab:AddToggle({
+            Name = item.Name or "Unknown",
+            Default = item.Default or false,
+            Callback = function(state)
+                pcall(item.Callback, state)
+            end
+        })
+    elseif item.Type == "Button" then
+        targetTab:AddButton({
+            Name = item.Name or "Unknown",
+            Callback = function()
+                pcall(item.Callback)
+            end
+        })
+    elseif item.Type == "Textbox" then
+        targetTab:AddTextbox({
+            Name = item.Name or "Unknown",
+            Default = tostring(item.Default or ""),
+            TextDisappear = item.TextDisappear or false,
+            Callback = function(text)
+                pcall(item.Callback, text)
+            end
+        })
+    end
+end
 
 local function LoadPlugins()
     for _, file in ipairs(listfiles(PluginsFolder)) do
-        if file:match("%.lua$") then
+        if file:match("%.lua$") or file:match("%.txt$") then
             local ok, mod = pcall(function()
                 return loadstring(readfile(file))()
             end)
 
             if ok and type(mod) == "table" then
-                if mod.Type == "Toggle" then
-                    PluginsTab:AddToggle({
-                        Name = mod.Name or "Unknown",
-                        Default = mod.Default or false,
-                        Callback = function(state)
-                            pcall(mod.Callback, state)
-                        end
-                    })
+                -- Check if the file defines a custom Tab at the top level
+                local fileTab = GetTargetTab(mod.Tab, mod.Icon)
 
-                elseif mod.Type == "Button" then
-                    PluginsTab:AddButton({
-                        Name = mod.Name or "Unknown",
-                        Callback = function()
-                            pcall(mod.Callback)
-                        end
-                    })
+                if mod.Type then
+                    AddElement(mod, fileTab)
+                else
+                    -- Supports both { {...}, {...} } and { Tab = "Name", Elements = { ... } }
+                    local list = mod.Elements or mod
+                    for _, item in ipairs(list) do
+                        AddElement(item, fileTab)
+                    end
                 end
             else
                 warn("Failed to load mod:", file)
@@ -1491,6 +1570,7 @@ local function LoadPlugins()
         end
     end
 end
+
 
 LoadPlugins()
 OrionLib:Init()
